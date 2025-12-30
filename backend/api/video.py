@@ -4,9 +4,14 @@ Video API - Hailuo 2.3 Video Generation
 import os
 import time
 import requests
-from fastapi import APIRouter, HTTPException
+import logging
+from fastapi import APIRouter
 from pydantic import BaseModel
 from typing import Optional
+
+# Configure logging
+logging.basicConfig(level=logging.INFO)
+logger = logging.getLogger(__name__)
 
 router = APIRouter()
 
@@ -24,6 +29,10 @@ class VideoRequest(BaseModel):
     prompt: str
     duration: int = 6
     aspect_ratio: str = "16:9"
+
+
+class StatusRequest(BaseModel):
+    task_id: str
 
 
 class VideoResponse(BaseModel):
@@ -48,6 +57,7 @@ async def generate_text2video(request: VideoRequest) -> VideoResponse:
     """
     Generate video from text prompt using Hailuo 2.3
     """
+    logger.info(f"Starting video generation: {request.prompt[:50]}...")
     try:
         headers = {
             "Authorization": f"Bearer {API_KEY}",
@@ -61,17 +71,21 @@ async def generate_text2video(request: VideoRequest) -> VideoResponse:
             "resolution": "1080P"
         }
 
+        logger.info("Calling MiniMax video API...")
         response = requests.post(BASE_URL, headers=headers, json=payload)
+        logger.info(f"MiniMax API response status: {response.status_code}")
         response.raise_for_status()
         result = response.json()
 
         task_id = result.get("task_id")
         if not task_id:
+            logger.error("No task_id in video API response")
             return VideoResponse(
                 success=False,
                 error="No task_id returned from API"
             )
 
+        logger.info(f"Video task created: {task_id}")
         return VideoResponse(
             success=True,
             data={
@@ -81,6 +95,7 @@ async def generate_text2video(request: VideoRequest) -> VideoResponse:
         )
 
     except Exception as e:
+        logger.error(f"Error generating video: {e}")
         return VideoResponse(
             success=False,
             error=str(e)
@@ -88,15 +103,20 @@ async def generate_text2video(request: VideoRequest) -> VideoResponse:
 
 
 @router.post("/status")
-async def check_status(task_id: str) -> VideoResponse:
+async def check_status(request: StatusRequest) -> VideoResponse:
     """
     Check video generation status
     """
+    task_id = request.task_id
+    logger.info(f"Checking video status: {task_id}")
     try:
         status = check_task_status(task_id)
         task_status = status.get("status")
+        logger.info(f"Video status: {task_status}")
 
         if task_status == "Success":
+            video_url = f"https://api.minimax.io/v1/files/retrieve?file_id={status.get('file_id')}"
+            logger.info(f"Video ready: {video_url}")
             return VideoResponse(
                 success=True,
                 data={
@@ -104,10 +124,11 @@ async def check_status(task_id: str) -> VideoResponse:
                     "file_id": status.get("file_id"),
                     "video_width": status.get("video_width"),
                     "video_height": status.get("video_height"),
-                    "video_url": f"https://api.minimax.io/v1/files/retrieve?file_id={status.get('file_id')}"
+                    "video_url": video_url
                 }
             )
         elif task_status == "Failed":
+            logger.error("Video generation failed")
             return VideoResponse(
                 success=False,
                 error="Video generation failed"
@@ -122,6 +143,7 @@ async def check_status(task_id: str) -> VideoResponse:
             )
 
     except Exception as e:
+        logger.error(f"Error checking video status: {e}")
         return VideoResponse(
             success=False,
             error=str(e)

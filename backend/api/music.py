@@ -3,9 +3,14 @@ Music API - Music-2.0 Generation
 """
 import os
 import requests
+import logging
 from fastapi import APIRouter
 from pydantic import BaseModel
 from typing import Optional
+
+# Configure logging
+logging.basicConfig(level=logging.INFO)
+logger = logging.getLogger(__name__)
 
 router = APIRouter()
 
@@ -30,6 +35,7 @@ async def generate_music(request: MusicRequest) -> MusicResponse:
     """
     Generate music from prompt
     """
+    logger.info(f"Generating music: {request.prompt[:50]}...")
     try:
         headers = {
             "Authorization": f"Bearer {API_KEY}",
@@ -43,18 +49,22 @@ async def generate_music(request: MusicRequest) -> MusicResponse:
             "stream": False
         }
 
+        logger.info("Calling MiniMax music API...")
         response = requests.post(BASE_URL, headers=headers, json=payload)
+        logger.info(f"MiniMax API response status: {response.status_code}")
         response.raise_for_status()
         result = response.json()
 
         audio_url = result.get("data", {}).get("audio")
         if not audio_url:
+            logger.error("No audio URL in music API response")
             return MusicResponse(
                 success=False,
                 error="No audio URL returned"
             )
 
         extra_info = result.get("extra_info", {})
+        logger.info(f"Music generated: {audio_url}")
         return MusicResponse(
             success=True,
             data={
@@ -65,6 +75,7 @@ async def generate_music(request: MusicRequest) -> MusicResponse:
         )
 
     except Exception as e:
+        logger.error(f"Error generating music: {e}")
         return MusicResponse(
             success=False,
             error=str(e)

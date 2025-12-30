@@ -1,7 +1,7 @@
 "use client";
 
-import { useState, useMemo } from 'react';
-import { generateVideo, checkVideoStatus, generateMusic, generateCaption } from '@/lib/api';
+import { useState, useMemo, useRef } from 'react';
+import { generateVideo, checkVideoStatus, generateMusic, generateCaption, generateImage } from '@/lib/api';
 import { motion, AnimatePresence } from 'framer-motion';
 
 type TransformationType = 'product' | 'person' | 'space' | 'skill';
@@ -13,7 +13,8 @@ interface FormData {
   description: string;
   mood: Mood;
   platform: Platform;
-  image: File | null;
+  imageUrl: string;
+  imageSource: 'upload' | 'generate' | null;
 }
 
 interface Result {
@@ -201,6 +202,125 @@ function Input({
   );
 }
 
+// Image upload component
+function ImageUpload({
+  imageUrl,
+  imageSource,
+  description,
+  onImageUrlChange,
+  onImageSourceChange,
+}: {
+  imageUrl: string;
+  imageSource: 'upload' | 'generate' | null;
+  description: string;
+  onImageUrlChange: (url: string) => void;
+  onImageSourceChange: (source: 'upload' | 'generate' | null) => void;
+}) {
+  const [isGenerating, setIsGenerating] = useState(false);
+  const [dragActive, setDragActive] = useState(false);
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  const handleFile = (file: File) => {
+    const reader = new FileReader();
+    reader.onload = (e) => {
+      const url = e.target?.result as string;
+      onImageUrlChange(url);
+      onImageSourceChange('upload');
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const handleDrop = (e: React.DragEvent) => {
+    e.preventDefault();
+    setDragActive(false);
+    if (e.dataTransfer.files?.[0]) {
+      handleFile(e.dataTransfer.files[0]);
+    }
+  };
+
+  const handleGenerate = async (desc: string) => {
+    if (!desc) return;
+    setIsGenerating(true);
+    try {
+      const result = await generateImage(desc);
+      if (result.success && result.data?.image_urls?.[0]) {
+        onImageUrlChange(result.data.image_urls[0]);
+        onImageSourceChange('generate');
+      }
+    } catch (error) {
+      console.error('Failed to generate image:', error);
+    } finally {
+      setIsGenerating(false);
+    }
+  };
+
+  const clearImage = () => {
+    onImageUrlChange('');
+    onImageSourceChange(null);
+  };
+
+  return (
+    <div className="mb-6">
+      <label className="block text-sm font-medium text-purple-200 mb-3">Image (optional)</label>
+
+      {imageUrl ? (
+        <div className="relative group">
+          <div className="relative overflow-hidden rounded-xl border border-white/10">
+            <img src={imageUrl} alt="Uploaded" className="w-full h-48 object-cover" />
+            <div className="absolute inset-0 bg-black/50 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center gap-2">
+              <Button variant="glass" onClick={clearImage} className="px-4 py-2 text-sm">
+                Remove
+              </Button>
+            </div>
+          </div>
+          <div className="absolute top-2 right-2 px-2 py-1 bg-purple-500/80 rounded-lg text-xs text-white">
+            {imageSource === 'upload' ? 'Uploaded' : 'AI Generated'}
+          </div>
+        </div>
+      ) : (
+        <div className="grid grid-cols-2 gap-4">
+          {/* Upload Area */}
+          <div
+            onDragOver={(e) => { e.preventDefault(); setDragActive(true); }}
+            onDragLeave={() => setDragActive(false)}
+            onDrop={handleDrop}
+            className={`relative h-32 rounded-xl border-2 border-dashed transition-all cursor-pointer flex flex-col items-center justify-center gap-2 ${
+              dragActive
+                ? 'border-purple-500 bg-purple-500/10'
+                : 'border-white/20 hover:border-white/40 hover:bg-white/5'
+            }`}
+            onClick={() => inputRef.current?.click()}
+          >
+            <input
+              ref={inputRef}
+              type="file"
+              accept="image/*"
+              onChange={(e) => e.target.files?.[0] && handleFile(e.target.files[0])}
+              className="hidden"
+            />
+            <span className="text-2xl">Upload</span>
+            <span className="text-sm text-gray-400">Drag & drop or click</span>
+          </div>
+
+          {/* Generate Area */}
+          <div className="h-32 rounded-xl bg-white/5 border border-white/10 flex flex-col items-center justify-center gap-2 p-3">
+            <span className="text-2xl">Generate</span>
+            <span className="text-sm text-gray-400 text-center">From description</span>
+            <Button
+              variant="glass"
+              onClick={() => handleGenerate(description)}
+              disabled={isGenerating || !description}
+              className="px-4 py-1.5 text-xs"
+            >
+              {isGenerating ? 'Generating...' : 'Generate'}
+            </Button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
 // Selection card component
 function SelectionCard({
   selected,
@@ -289,16 +409,35 @@ function LoadingSpinner({ message }: { message: string }) {
 // Results component
 function Results({ results, onCreateNew }: { results: Result; onCreateNew: () => void }) {
   const [activeTab, setActiveTab] = useState<'video' | 'caption'>('video');
+  const [copied, setCopied] = useState(false);
 
-  const copyCaption = () => {
-    navigator.clipboard.writeText(results.caption);
+  const copyCaption = async () => {
+    await navigator.clipboard.writeText(results.caption);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 2000);
+  };
+
+  const downloadVideo = () => {
+    const a = document.createElement('a');
+    a.href = results.videoUrl;
+    a.download = 'product-story-video.mp4';
+    a.click();
+  };
+
+  const downloadMusic = () => {
+    if (results.musicUrl) {
+      const a = document.createElement('a');
+      a.href = results.musicUrl;
+      a.download = 'product-story-music.mp3';
+      a.click();
+    }
   };
 
   return (
     <motion.div
       initial={{ opacity: 0, scale: 0.95 }}
       animate={{ opacity: 1, scale: 1 }}
-      className="bg-white/5 backdrop-blur-xl rounded-3xl p-8 border border-white/10"
+      className="bg-white/5 backdrop-blur-xl rounded-3xl p-8 border border-white/10 w-full max-w-2xl"
     >
       <div className="flex items-center justify-between mb-6">
         <h2 className="text-2xl font-bold bg-gradient-to-r from-purple-400 to-pink-400 bg-clip-text text-transparent">
@@ -343,16 +482,52 @@ function Results({ results, onCreateNew }: { results: Result; onCreateNew: () =>
             initial={{ opacity: 0, y: 20 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -20 }}
-            className="aspect-video bg-black rounded-2xl overflow-hidden flex items-center justify-center"
           >
-            <div className="text-center text-gray-400">
-              <div className="text-6xl mb-4">🎬</div>
-              <p className="text-lg">Video Generated</p>
-              <p className="text-sm text-gray-500 mt-1">
-                {results.videoWidth} × {results.videoHeight}
-              </p>
+            {/* Video Player */}
+            <div className="aspect-video bg-black rounded-2xl overflow-hidden relative">
+              <video
+                src={results.videoUrl}
+                controls
+                className="w-full h-full"
+                poster=""
+              />
+            </div>
+
+            {/* Video Info */}
+            <div className="flex items-center justify-between mt-4 text-sm text-gray-400">
+              <span>{results.videoWidth} × {results.videoHeight}</span>
+              <span className="px-3 py-1 bg-purple-500/20 text-purple-300 rounded-full">
+                MP4
+              </span>
+            </div>
+
+            {/* Music Player */}
+            {results.musicUrl && (
+              <div className="mt-4 p-4 bg-white/5 rounded-xl border border-white/10">
+                <div className="flex items-center gap-3">
+                  <div className="w-10 h-10 rounded-full bg-gradient-to-br from-purple-500 to-pink-500 flex items-center justify-center">
+                    <svg className="w-5 h-5 text-white" fill="currentColor" viewBox="0 0 24 24">
+                      <path d="M12 3v10.55c-.59-.34-1.27-.55-2-.55-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4V7h4V3h-6z" />
+                    </svg>
+                  </div>
+                  <div className="flex-1">
+                    <p className="text-sm font-medium text-white">Background Music</p>
+                    <p className="text-xs text-gray-400">AI Generated</p>
+                  </div>
+                  <audio src={results.musicUrl} controls className="h-8" />
+                </div>
+              </div>
+            )}
+
+            {/* Download Buttons */}
+            <div className="flex gap-3 mt-4">
+              <Button variant="secondary" onClick={downloadVideo} className="flex-1">
+                ⬇️ Video
+              </Button>
               {results.musicUrl && (
-                <p className="text-sm text-purple-400 mt-2">🎵 Audio included</p>
+                <Button variant="secondary" onClick={downloadMusic} className="flex-1">
+                  🎵 Music
+                </Button>
               )}
             </div>
           </motion.div>
@@ -364,29 +539,35 @@ function Results({ results, onCreateNew }: { results: Result; onCreateNew: () =>
             exit={{ opacity: 0, y: -20 }}
             className="p-6 bg-gradient-to-br from-purple-500/10 to-pink-500/10 rounded-2xl border border-white/10"
           >
-            <pre className="whitespace-pre-wrap text-white font-sans leading-relaxed">
+            <div className="whitespace-pre-wrap text-white font-sans leading-relaxed">
               {results.caption}
-            </pre>
-            <button
+            </div>
+            <Button
+              variant="secondary"
               onClick={copyCaption}
-              className="mt-4 text-sm text-purple-300 hover:text-purple-200 flex items-center gap-2"
+              className="mt-4 w-full"
+              icon={
+                copied ? (
+                  <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" />
+                  </svg>
+                ) : (
+                  <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z" />
+                  </svg>
+                )
+              }
             >
-              <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z" />
-              </svg>
-              Copy caption
-            </button>
+              {copied ? 'Copied!' : 'Copy Caption'}
+            </Button>
           </motion.div>
         )}
       </AnimatePresence>
 
       {/* Actions */}
-      <div className="flex gap-3 mt-6">
-        <Button variant="secondary" onClick={onCreateNew} className="flex-1">
+      <div className="flex gap-3 mt-6 pt-6 border-t border-white/10">
+        <Button variant="glass" onClick={onCreateNew} className="flex-1">
           🔄 Create New
-        </Button>
-        <Button className="flex-1">
-          ⬇️ Download All
         </Button>
       </div>
     </motion.div>
@@ -402,7 +583,8 @@ export default function Home() {
     description: '',
     mood: 'dramatic',
     platform: 'instagram',
-    image: null,
+    imageUrl: '',
+    imageSource: null,
   });
   const [results, setResults] = useState<Result | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -484,7 +666,8 @@ export default function Home() {
       description: '',
       mood: 'dramatic',
       platform: 'instagram',
-      image: null,
+      imageUrl: '',
+      imageSource: null,
     });
     setResults(null);
     setError(null);
@@ -586,6 +769,15 @@ export default function Home() {
                     onChange={(value) => setFormData({ ...formData, description: value })}
                     placeholder="e.g., A handmade candle that transforms a room from stressful to cozy"
                     multiline
+                  />
+
+                  {/* Image Upload */}
+                  <ImageUpload
+                    imageUrl={formData.imageUrl}
+                    imageSource={formData.imageSource}
+                    description={formData.description}
+                    onImageUrlChange={(url) => setFormData({ ...formData, imageUrl: url })}
+                    onImageSourceChange={(source) => setFormData({ ...formData, imageSource: source })}
                   />
 
                   {/* Mood */}
