@@ -3,15 +3,15 @@ Caption API - Text generation for social media captions
 Uses MiniMax M2.1 model
 """
 import os
-import anthropic
+import requests
 from fastapi import APIRouter
 from pydantic import BaseModel
 from typing import Optional
 
 router = APIRouter()
 
-# Initialize Anthropic client (MiniMax is compatible with Anthropic SDK)
-client = anthropic.Anthropic(api_key=os.getenv("MINIMAX_API_KEY"))
+API_KEY = os.getenv("MINIMAX_API_KEY")
+BASE_URL = "https://api.minimax.io/v1/text/chatcompletion_v2"
 
 
 class CaptionRequest(BaseModel):
@@ -44,21 +44,35 @@ Return a JSON object with:
 
 Keep it simple and relatable."""
 
-        message = client.messages.create(
-            model="MiniMax-M2.1",
-            max_tokens=500,
-            messages=[
+        headers = {
+            "Authorization": f"Bearer {API_KEY}",
+            "Content-Type": "application/json"
+        }
+        payload = {
+            "model": "MiniMax-M2.1",
+            "messages": [
                 {
                     "role": "user",
                     "content": prompt
                 }
             ]
-        )
+        }
+
+        response = requests.post(BASE_URL, headers=headers, json=payload)
+        response.raise_for_status()
+        result = response.json()
+
+        # Extract text from response (MiniMax format)
+        choices = result.get("choices", [])
+        if choices:
+            text = choices[0].get("message", {}).get("content", "")
+        else:
+            text = ""
 
         return CaptionResponse(
             success=True,
             data={
-                "caption": message.content[0].text
+                "caption": text
             }
         )
 
