@@ -69,3 +69,13 @@ export async function generateCaption(
   });
   return response.json();
 }
+
+// Retrieve video file URL from file_id
+export async function retrieveVideoFile(fileId: string): Promise<ApiResponse<{ file_url: string }>> {
+  const response = await fetch(`${API_URL}/api/video/retrieve`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ file_id: fileId }),
+  });
+  return response.json();
+}

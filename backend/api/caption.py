@@ -43,12 +43,10 @@ async def generate_caption(request: CaptionRequest) -> CaptionResponse:
 Product/Transformation: {request.product_description}
 Tone: {request.tone}
 
-Return a JSON object with:
-- caption: The main caption (engaging, not salesy)
-- hashtags: 5-10 relevant hashtags
-- tips: 1-2 tips for posting (best time, etc.)
-
-Keep it simple and relatable."""
+Return ONLY a JSON object (no markdown, no code blocks):
+{{"caption": "The main caption (engaging, not salesy)", "hashtags": ["tag1", "tag2"], "tips": ["tip1"]}} 
+DON'T add any suggestions. only return the caption. nothing else 
+"""
 
         headers = {
             "Authorization": f"Bearer {API_KEY}",
@@ -75,15 +73,37 @@ Keep it simple and relatable."""
         if choices:
             text = choices[0].get("message", {}).get("content", "")
         else:
-            text = ""
+            text = "{}"
             logger.warning("No choices in MiniMax response")
 
-        logger.info(f"Caption generated: {text[:50]}...")
+        # Clean up markdown code blocks if present
+        text = text.strip()
+        if text.startswith("```json"):
+            text = text[7:]
+        elif text.startswith("```"):
+            text = text[3:]
+        if text.endswith("```"):
+            text = text[:-3]
+        text = text.strip()
+
+        # Parse JSON
+        import json
+        try:
+            caption_data = json.loads(text)
+            caption = caption_data.get("caption", "")
+            hashtags = ", ".join(caption_data.get("hashtags", []))
+            tips = "\n".join(caption_data.get("tips", []))
+            full_caption = f"{caption}\n\n{hashtags}\n\n{tips}"
+        except json.JSONDecodeError:
+            logger.warning(f"Failed to parse caption JSON: {text[:100]}")
+            full_caption = text
+
+        logger.info(f"Caption generated: {full_caption[:50]}...")
 
         return CaptionResponse(
             success=True,
             data={
-                "caption": text
+                "caption": full_caption
             }
         )
 

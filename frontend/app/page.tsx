@@ -1,12 +1,17 @@
 "use client";
 
 import { useState, useMemo, useRef } from 'react';
-import { generateVideo, checkVideoStatus, generateMusic, generateCaption, generateImage } from '@/lib/api';
+import { generateVideo, checkVideoStatus, generateMusic, generateCaption, generateImage, retrieveVideoFile } from '@/lib/api';
 import { motion, AnimatePresence } from 'framer-motion';
+
+// DEBUG MODE: Set to true to skip video generation and use test data
+const DEBUG_MODE = false;
+// Use this file_id for testing (from your logs)
+const TEST_FILE_ID = "350515952021743";
 
 type TransformationType = 'product' | 'person' | 'space' | 'skill';
 type Mood = 'dramatic' | 'fun' | 'emotional' | 'minimal';
-type Platform = 'tiktok' | 'instagram' | 'youtube';
+type Platform = 'tiktok' | 'instagram' | 'youtube' | 'x';
 
 interface FormData {
   transformationType: TransformationType;
@@ -23,6 +28,7 @@ interface Result {
   videoHeight: number;
   caption: string;
   musicUrl: string;
+  imageUrl?: string;
 }
 
 const transformationOptions = [
@@ -43,6 +49,7 @@ const platformOptions = [
   { type: 'tiktok', icon: '🎵', label: 'TikTok', color: 'from-pink-500 via-red-500 to-yellow-500' },
   { type: 'instagram', icon: '📸', label: 'Instagram', color: 'from-yellow-400 via-pink-500 to-purple-600' },
   { type: 'youtube', icon: '▶️', label: 'YouTube', color: 'from-red-600 to-red-500' },
+  { type: 'x', icon: '𝕏', label: 'X', color: 'from-gray-800 to-gray-900' },
 ] as const;
 
 // Animated background component
@@ -241,10 +248,14 @@ function ImageUpload({
   const handleGenerate = async (desc: string) => {
     if (!desc) return;
     setIsGenerating(true);
+    console.log('Generating image for:', desc);
     try {
       const result = await generateImage(desc);
+      console.log('Image generation result:', result);
       if (result.success && result.data?.image_urls?.[0]) {
-        onImageUrlChange(result.data.image_urls[0]);
+        const imageUrl = result.data.image_urls[0];
+        console.log('Generated image URL:', imageUrl);
+        onImageUrlChange(imageUrl);
         onImageSourceChange('generate');
       }
     } catch (error) {
@@ -328,15 +339,18 @@ function SelectionCard({
   icon,
   label,
   color,
+  showCheck = true,
 }: {
   selected: boolean;
   onClick: () => void;
   icon: string;
   label: string;
   color: string;
+  showCheck?: boolean;
 }) {
   return (
     <motion.button
+      type="button"
       whileHover={{ scale: 1.02 }}
       whileTap={{ scale: 0.98 }}
       onClick={onClick}
@@ -351,7 +365,7 @@ function SelectionCard({
         <span className="text-3xl">{icon}</span>
         <span className="text-sm font-medium capitalize">{label}</span>
       </div>
-      {selected && (
+      {selected && showCheck && (
         <motion.div
           layoutId="selected"
           className="absolute top-2 right-2 w-5 h-5 bg-purple-500 rounded-full flex items-center justify-center"
@@ -408,7 +422,7 @@ function LoadingSpinner({ message }: { message: string }) {
 
 // Results component
 function Results({ results, onCreateNew }: { results: Result; onCreateNew: () => void }) {
-  const [activeTab, setActiveTab] = useState<'video' | 'caption'>('video');
+  const [activeTab, setActiveTab] = useState<'caption' | 'image' | 'audio' | 'video'>('caption');
   const [copied, setCopied] = useState(false);
 
   const copyCaption = async () => {
@@ -424,6 +438,15 @@ function Results({ results, onCreateNew }: { results: Result; onCreateNew: () =>
     a.click();
   };
 
+  const downloadImage = () => {
+    if (results.imageUrl) {
+      const a = document.createElement('a');
+      a.href = results.imageUrl;
+      a.download = 'product-story-image.jpg';
+      a.click();
+    }
+  };
+
   const downloadMusic = () => {
     if (results.musicUrl) {
       const a = document.createElement('a');
@@ -432,6 +455,13 @@ function Results({ results, onCreateNew }: { results: Result; onCreateNew: () =>
       a.click();
     }
   };
+
+  const tabs: { id: 'caption' | 'image' | 'audio' | 'video'; label: string; icon: string }[] = [
+    { id: 'caption', label: 'Caption', icon: '📝' },
+    { id: 'image', label: 'Image', icon: '🖼️' },
+    { id: 'audio', label: 'Audio', icon: '🎵' },
+    { id: 'video', label: 'Video', icon: '🎬' },
+  ];
 
   return (
     <motion.div
@@ -460,78 +490,24 @@ function Results({ results, onCreateNew }: { results: Result; onCreateNew: () =>
 
       {/* Tabs */}
       <div className="flex gap-2 mb-6">
-        {(['video', 'caption'] as const).map((tab) => (
+        {tabs.map((tab) => (
           <button
-            key={tab}
-            onClick={() => setActiveTab(tab)}
+            key={tab.id}
+            onClick={() => setActiveTab(tab.id)}
             className={`px-4 py-2 rounded-lg font-medium transition-all ${
-              activeTab === tab
+              activeTab === tab.id
                 ? 'bg-purple-500 text-white'
                 : 'bg-white/5 text-gray-400 hover:bg-white/10'
             }`}
           >
-            {tab === 'video' ? '🎬 Video' : '📝 Caption'}
+            {tab.icon} {tab.label}
           </button>
         ))}
       </div>
 
       <AnimatePresence mode="wait">
-        {activeTab === 'video' ? (
-          <motion.div
-            key="video"
-            initial={{ opacity: 0, y: 20 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -20 }}
-          >
-            {/* Video Player */}
-            <div className="aspect-video bg-black rounded-2xl overflow-hidden relative">
-              <video
-                src={results.videoUrl}
-                controls
-                className="w-full h-full"
-                poster=""
-              />
-            </div>
-
-            {/* Video Info */}
-            <div className="flex items-center justify-between mt-4 text-sm text-gray-400">
-              <span>{results.videoWidth} × {results.videoHeight}</span>
-              <span className="px-3 py-1 bg-purple-500/20 text-purple-300 rounded-full">
-                MP4
-              </span>
-            </div>
-
-            {/* Music Player */}
-            {results.musicUrl && (
-              <div className="mt-4 p-4 bg-white/5 rounded-xl border border-white/10">
-                <div className="flex items-center gap-3">
-                  <div className="w-10 h-10 rounded-full bg-gradient-to-br from-purple-500 to-pink-500 flex items-center justify-center">
-                    <svg className="w-5 h-5 text-white" fill="currentColor" viewBox="0 0 24 24">
-                      <path d="M12 3v10.55c-.59-.34-1.27-.55-2-.55-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4V7h4V3h-6z" />
-                    </svg>
-                  </div>
-                  <div className="flex-1">
-                    <p className="text-sm font-medium text-white">Background Music</p>
-                    <p className="text-xs text-gray-400">AI Generated</p>
-                  </div>
-                  <audio src={results.musicUrl} controls className="h-8" />
-                </div>
-              </div>
-            )}
-
-            {/* Download Buttons */}
-            <div className="flex gap-3 mt-4">
-              <Button variant="secondary" onClick={downloadVideo} className="flex-1">
-                ⬇️ Video
-              </Button>
-              {results.musicUrl && (
-                <Button variant="secondary" onClick={downloadMusic} className="flex-1">
-                  🎵 Music
-                </Button>
-              )}
-            </div>
-          </motion.div>
-        ) : (
+        {/* Caption Tab */}
+        {activeTab === 'caption' && (
           <motion.div
             key="caption"
             initial={{ opacity: 0, y: 20 }}
@@ -559,6 +535,98 @@ function Results({ results, onCreateNew }: { results: Result; onCreateNew: () =>
               }
             >
               {copied ? 'Copied!' : 'Copy Caption'}
+            </Button>
+          </motion.div>
+        )}
+
+        {/* Image Tab */}
+        {activeTab === 'image' && (
+          <motion.div
+            key="image"
+            initial={{ opacity: 0, y: 20 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -20 }}
+          >
+            {results.imageUrl ? (
+              <>
+                <div className="rounded-xl overflow-hidden border border-white/10">
+                  <img src={results.imageUrl} alt="Generated" className="w-full h-auto" />
+                </div>
+                <Button variant="secondary" onClick={downloadImage} className="mt-4 w-full">
+                  ⬇️ Download Image
+                </Button>
+              </>
+            ) : (
+              <div className="p-8 text-center text-gray-400">
+                <span className="text-4xl mb-4 block">🖼️</span>
+                No image generated
+              </div>
+            )}
+          </motion.div>
+        )}
+
+        {/* Audio Tab */}
+        {activeTab === 'audio' && (
+          <motion.div
+            key="audio"
+            initial={{ opacity: 0, y: 20 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -20 }}
+          >
+            {results.musicUrl ? (
+              <div className="p-6 bg-white/5 rounded-xl border border-white/10">
+                <div className="flex items-center gap-4 mb-4">
+                  <div className="w-16 h-16 rounded-xl bg-gradient-to-br from-purple-500 to-pink-500 flex items-center justify-center">
+                    <svg className="w-8 h-8 text-white" fill="currentColor" viewBox="0 0 24 24">
+                      <path d="M12 3v10.55c-.59-.34-1.27-.55-2-.55-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4V7h4V3h-6z" />
+                    </svg>
+                  </div>
+                  <div>
+                    <p className="font-medium text-white">Background Music</p>
+                    <p className="text-sm text-gray-400">AI Generated</p>
+                  </div>
+                </div>
+                <audio src={results.musicUrl} controls className="w-full mb-4" />
+                <Button variant="secondary" onClick={downloadMusic} className="w-full">
+                  ⬇️ Download Audio
+                </Button>
+              </div>
+            ) : (
+              <div className="p-8 text-center text-gray-400">
+                <span className="text-4xl mb-4 block">🎵</span>
+                No audio generated
+              </div>
+            )}
+          </motion.div>
+        )}
+
+        {/* Video Tab */}
+        {activeTab === 'video' && (
+          <motion.div
+            key="video"
+            initial={{ opacity: 0, y: 20 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -20 }}
+          >
+            <div className="aspect-video bg-black rounded-2xl overflow-hidden relative">
+              <video
+                src={results.videoUrl}
+                controls
+                className="w-full h-full"
+                poster=""
+              />
+            </div>
+
+            {/* Video Info */}
+            <div className="flex items-center justify-between mt-4 text-sm text-gray-400">
+              <span>{results.videoWidth} × {results.videoHeight}</span>
+              <span className="px-3 py-1 bg-purple-500/20 text-purple-300 rounded-full">
+                MP4
+              </span>
+            </div>
+
+            <Button variant="secondary" onClick={downloadVideo} className="mt-4 w-full">
+              ⬇️ Download Video
             </Button>
           </motion.div>
         )}
@@ -610,6 +678,60 @@ export default function Home() {
     setResults(null);
 
     try {
+      // Generate image first (if not uploaded)
+      let imageUrl = formData.imageUrl;
+      if (!imageUrl) {
+        setLoadingMessage('Generating image...');
+        const imageResult = await generateImage(formData.description);
+        if (imageResult.success && imageResult.data?.image_urls?.[0]) {
+          imageUrl = imageResult.data.image_urls[0];
+        }
+      }
+
+      // DEBUG MODE: Skip video generation
+      if (DEBUG_MODE) {
+        setLoadingMessage('Skipping video generation (debug mode)...');
+
+        // Retrieve video file URL from file_id
+        setLoadingMessage('Retrieving video file...');
+        const fileResult = await retrieveVideoFile(TEST_FILE_ID);
+        const fileUrl = fileResult.data?.file_url || (fileResult as { file_url?: string }).file_url;
+        if (!fileResult.success || !fileUrl) {
+          throw new Error(fileResult.error || 'Failed to retrieve video file');
+        }
+
+        setLoadingMessage('Writing your caption...');
+        const captionResult = await generateCaption(
+          formData.description,
+          formData.platform,
+          formData.mood
+        );
+
+        setLoadingMessage('Creating background music...');
+        const moodMusicStyles: Record<string, string> = {
+          dramatic: 'epic cinematic orchestral with tension and release',
+          fun: 'upbeat pop happy energetic positive',
+          emotional: 'soft acoustic heartfelt moving sentimental',
+          minimal: 'ambient atmospheric calm peaceful sparse',
+        };
+        const musicPrompt = `${formData.description}. ${moodMusicStyles[formData.mood]} background music for ${formData.platform} video, ${formData.transformationType} transformation story, no lyrics, instrumental`;
+        const musicResult = await generateMusic(musicPrompt);
+
+        setResults({
+          videoUrl: fileUrl,
+          videoWidth: 1920,
+          videoHeight: 1080,
+          caption: captionResult.data?.caption || 'No caption generated',
+          musicUrl: musicResult.data?.audio_url || '',
+          imageUrl: imageUrl || undefined,
+        });
+
+        setStep(3);
+        setLoading(false);
+        return;
+      }
+
+      // Normal mode
       setLoadingMessage('Creating your transformation video...');
       const videoResult = await generateVideo(formData.description);
 
@@ -622,7 +744,7 @@ export default function Home() {
         throw new Error('No task ID received');
       }
 
-      setLoadingMessage('Rendering video (this takes about 1-2 minutes)...');
+      setLoadingMessage('Rendering video ...');
       const statusResult = await waitForVideoTask(taskId);
 
       if (!statusResult.success) {
@@ -637,16 +759,22 @@ export default function Home() {
       );
 
       setLoadingMessage('Creating background music...');
-      const musicResult = await generateMusic(
-        `${formData.mood} ${formData.transformationType} transformation video background music`
-      );
+      const moodMusicStyles: Record<string, string> = {
+        dramatic: 'epic cinematic orchestral with tension and release',
+        fun: 'upbeat pop happy energetic positive',
+        emotional: 'soft acoustic heartfelt moving sentimental',
+        minimal: 'ambient atmospheric calm peaceful sparse',
+      };
+      const musicPrompt = `${formData.description}. ${moodMusicStyles[formData.mood]} background music for ${formData.platform} video, ${formData.transformationType} transformation story, no lyrics, instrumental`;
+      const musicResult = await generateMusic(musicPrompt);
 
       setResults({
-        videoUrl: statusResult.data?.video_url || '',
-        videoWidth: statusResult.data?.video_width || 1920,
-        videoHeight: statusResult.data?.video_height || 1080,
+        videoUrl: (statusResult.data?.video_url as string) || '',
+        videoWidth: (statusResult.data?.video_width as number) || 1920,
+        videoHeight: (statusResult.data?.video_height as number) || 1080,
         caption: captionResult.data?.caption || 'No caption generated',
         musicUrl: musicResult.data?.audio_url || '',
+        imageUrl: imageUrl || undefined,
       });
 
       setStep(3);
@@ -771,15 +899,6 @@ export default function Home() {
                     multiline
                   />
 
-                  {/* Image Upload */}
-                  <ImageUpload
-                    imageUrl={formData.imageUrl}
-                    imageSource={formData.imageSource}
-                    description={formData.description}
-                    onImageUrlChange={(url) => setFormData({ ...formData, imageUrl: url })}
-                    onImageSourceChange={(source) => setFormData({ ...formData, imageSource: source })}
-                  />
-
                   {/* Mood */}
                   <div className="mb-6">
                     <label className="block text-sm font-medium text-purple-200 mb-3">Mood</label>
@@ -797,6 +916,7 @@ export default function Home() {
                             icon={option.icon}
                             label={option.label}
                             color={option.color}
+                            showCheck={false}
                           />
                         </motion.div>
                       ))}
@@ -806,7 +926,7 @@ export default function Home() {
                   {/* Platform */}
                   <div className="mb-8">
                     <label className="block text-sm font-medium text-purple-200 mb-3">Platform</label>
-                    <div className="grid grid-cols-3 gap-2">
+                    <div className="grid grid-cols-4 gap-2">
                       {platformOptions.map((option, i) => (
                         <motion.div
                           key={option.type}
@@ -820,6 +940,7 @@ export default function Home() {
                             icon={option.icon}
                             label={option.label}
                             color={option.color}
+                            showCheck={false}
                           />
                         </motion.div>
                       ))}

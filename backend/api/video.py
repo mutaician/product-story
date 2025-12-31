@@ -52,6 +52,35 @@ def check_task_status(task_id: str) -> dict:
     return response.json()
 
 
+def retrieve_file(file_id: str) -> str:
+    """Retrieve actual file URL from file_id"""
+    url = f"https://api.minimax.io/v1/files/retrieve"
+    headers = {"Authorization": f"Bearer {API_KEY}"}
+    params = {"file_id": file_id}
+
+    response = requests.get(url, headers=headers, params=params)
+    response.raise_for_status()
+    result = response.json()
+
+    # Check for download_url in file object (correct structure)
+    file_obj = result.get("file", {})
+    file_url = file_obj.get("download_url")
+
+    if file_url:
+        return file_url
+
+    # Fallback to other possible structures
+    file_url = result.get("file", {}).get("url")
+    if file_url:
+        return file_url
+    file_url = result.get("url")
+    if file_url:
+        return file_url
+
+    logger.warning(f"Could not find file URL in response: {result}")
+    return ""
+
+
 @router.post("/text2video")
 async def generate_text2video(request: VideoRequest) -> VideoResponse:
     """
@@ -115,13 +144,15 @@ async def check_status(request: StatusRequest) -> VideoResponse:
         logger.info(f"Video status: {task_status}")
 
         if task_status == "Success":
-            video_url = f"https://api.minimax.io/v1/files/retrieve?file_id={status.get('file_id')}"
-            logger.info(f"Video ready: {video_url}")
+            file_id = status.get("file_id")
+            logger.info(f"Retrieving file: {file_id}")
+            video_url = retrieve_file(file_id)
+            logger.info(f"Video URL: {video_url}")
             return VideoResponse(
                 success=True,
                 data={
                     "status": "success",
-                    "file_id": status.get("file_id"),
+                    "file_id": file_id,
                     "video_width": status.get("video_width"),
                     "video_height": status.get("video_height"),
                     "video_url": video_url
@@ -148,6 +179,34 @@ async def check_status(request: StatusRequest) -> VideoResponse:
             success=False,
             error=str(e)
         )
+
+
+class FileRetrieveRequest(BaseModel):
+    file_id: str
+
+
+class FileRetrieveResponse(BaseModel):
+    success: bool
+    file_url: Optional[str] = None
+    error: Optional[str] = None
+
+
+@router.post("/retrieve")
+async def retrieve_file_endpoint(request: FileRetrieveRequest) -> FileRetrieveResponse:
+    """
+    Retrieve actual file URL from file_id
+    """
+    logger.info(f"Retrieving file: {request.file_id}")
+    try:
+        file_url = retrieve_file(request.file_id)
+        if file_url:
+            logger.info(f"File URL retrieved: {file_url}")
+            return FileRetrieveResponse(success=True, file_url=file_url)
+        else:
+            return FileRetrieveResponse(success=False, error="Could not retrieve file URL")
+    except Exception as e:
+        logger.error(f"Error retrieving file: {e}")
+        return FileRetrieveResponse(success=False, error=str(e))
 
 
 @router.post("/wait")
