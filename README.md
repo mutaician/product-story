@@ -1,10 +1,14 @@
 # Product Story
 
+> [!IMPORTANT]
+> **Project Status: Incomplete**
+> This project is currently on hold as MiniMax API credits have been depleted. Some features may not be fully functional or tested.
+
 Transform "before → after" stories into engaging social media content using MiniMax APIs.
 
 ## Tech Stack
 
-- **Frontend:** Next.js 14 + Tailwind CSS + Bun
+- **Frontend:** Next.js 16 + Tailwind CSS + Bun
 - **Backend:** Python (FastAPI)
 - **Deployment:** Railway
 
@@ -20,7 +24,7 @@ Transform "before → after" stories into engaging social media content using Mi
 
 1. **Clone the repository**
 ```bash
-git clone <your-repo-url>
+git clone https://github.com/mutaician/product-story
 cd product-story
 ```
 
@@ -92,6 +96,4 @@ product-story/
 2. Deploy frontend to Vercel (or Railway)
 3. Configure environment variables
 
-## License
 
-MIT
